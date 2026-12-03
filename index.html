@@ -746,10 +746,12 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
     <div class="set-group">
       <div class="set-label">数据</div>
       <button class="set-row" id="btnExport">导出全部对话（JSON 文件）</button>
+      <button class="set-row" id="btnImport">从备份恢复（选择 JSON 文件）</button>
+      <input type="file" id="importFile" accept="application/json,.json" hidden>
       <button class="set-row danger" id="btnClearAll">删除全部对话</button>
     </div>
 
-    <p class="set-hint" id="buildTag">版本 2026-12-03 15:56</p>
+    <p class="set-hint" id="buildTag">版本 2026-12-03 16:01</p>
     <div class="set-foot">
       本地练习版 · 界面模仿 DeepSeek，与官方无关<br>
       语音输入需要 Chrome / Edge 浏览器，且页面地址为 https 或 localhost
@@ -800,7 +802,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
 'use strict';
 
 /* ---------------- 基础工具 ---------------- */
-const BUILD_STAMP = '2026-12-03 15:56';   // 构建时被替换成本地时间
+const BUILD_STAMP = '2026-12-03 16:01';   // 构建时被替换成本地时间
 const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -2490,6 +2492,32 @@ $('#btnExport').addEventListener('click', () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
   toast('已导出');
+});
+
+// 从备份文件恢复对话（导出的是 chats 数组）
+$('#btnImport')?.addEventListener('click', () => $('#importFile').click());
+$('#importFile')?.addEventListener('change', async (ev) => {
+  const file = ev.target.files && ev.target.files[0];
+  if (!file) return;
+  try {
+    const txt = await file.text();
+    const data = JSON.parse(txt);
+    const list = Array.isArray(data) ? data : (Array.isArray(data.chats) ? data.chats : null);
+    if (!list) { toast('这个文件不是备份文件', 4000); return; }
+    const have = new Set(S.chats.map(c => c.id));
+    let added = 0;
+    for (const c of list) {
+      if (!c || !c.id || !Array.isArray(c.messages)) continue;
+      if (have.has(c.id)) continue;
+      S.chats.push(c); have.add(c.id); added++;
+    }
+    if (!S.activeId && S.chats[0]) S.activeId = S.chats[0].id;
+    saveState(); renderChatList(); renderMessages();
+    toast(added ? '已恢复 ' + added + ' 个对话' : '没有新的对话可恢复', 4500);
+  } catch (err) {
+    toast('读取失败：' + (err.message || err), 4500);
+  }
+  ev.target.value = '';
 });
 
 $('#btnClearAll').addEventListener('click', () => {
