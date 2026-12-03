@@ -749,7 +749,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
       <button class="set-row danger" id="btnClearAll">删除全部对话</button>
     </div>
 
-    <p class="set-hint" id="buildTag">版本 2026-12-03 15:22</p>
+    <p class="set-hint" id="buildTag">版本 2026-12-03 15:24</p>
     <div class="set-foot">
       本地练习版 · 界面模仿 DeepSeek，与官方无关<br>
       语音输入需要 Chrome / Edge 浏览器，且页面地址为 https 或 localhost
@@ -800,7 +800,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
 'use strict';
 
 /* ---------------- 基础工具 ---------------- */
-const BUILD_STAMP = '2026-12-03 15:22';   // 构建时被替换成本地时间
+const BUILD_STAMP = '2026-12-03 15:24';   // 构建时被替换成本地时间
 const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -1986,6 +1986,7 @@ async function apiRun(chat, m, payload, { onThink, onText, onTool, signal, extra
   if (S.settings.key.trim()) headers['Authorization'] = 'Bearer ' + S.settings.key.trim();
 
   let res;
+  let usedBase = base;
   try {
     res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal });
   } catch (e) {
@@ -2011,6 +2012,24 @@ async function apiRun(chat, m, payload, { onThink, onText, onTool, signal, extra
         + '· 公网版（https）必须用本站 /api，不能填 localhost\n\n'
         + '设置里点「一键填入本地代理」可以自动填对。');
     }
+  }
+
+  // 主接口停机（502/503，常见于托管平台额度用尽）→ 自动找一个能用的接口重试
+  if (!res.ok && (res.status === 503 || res.status === 502)) {
+    try {
+      const alt = await pickWorkingBase();
+      if (alt && alt !== usedBase) {
+        const altUrl = /\/chat\/completions$/.test(alt) ? alt : alt + '/chat/completions';
+        const r2 = await fetch(altUrl, { method: 'POST', headers, body: JSON.stringify(body), signal });
+        if (r2.ok) {
+          res = r2;
+          usedBase = alt;
+          S.settings.base = alt;
+          saveState(); syncSettingsUI();
+          toast('主接口不可用，已自动切到备用接口', 4000);
+        }
+      }
+    } catch (e) { /* 备用也失败就继续走原来的报错 */ }
   }
 
   if (!res.ok) {
@@ -2551,6 +2570,39 @@ document.addEventListener('touchend', e => {
 // 已经部署好、能长期跑的代理（Netlify 函数）。页面搬到别的托管（GitHub Pages 等）时直接借用它。
 const PROXY_FALLBACK = 'https://seasalt-sapphire.netlify.app/api';
 
+// 备用接口：主接口挂了（额度用尽/停机）就自动切到能用的那个。
+// 腾讯云部署好后，把它的地址填进这个数组，格式 "https://xxxx/api"。
+const PROXY_ALTERNATES = [];
+
+// 探测某个接口是否活着（拿 /health 做体检，4 秒超时）
+async function probeBase(b) {
+  if (!b) return false;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    const r = await fetch(String(b).replace(/\/+$/, '') + '/health', { cache: 'no-store', signal: ctrl.signal });
+    clearTimeout(timer);
+    if (!r.ok) return false;
+    const j = await r.json();
+    return !!j.ok;
+  } catch (e) { return false; }
+}
+
+// 按顺序挑第一个活着的接口
+async function pickWorkingBase() {
+  const cands = [];
+  const cur = (S.settings.base || '').trim().replace(/\/+$/, '');
+  if (cur) cands.push(cur);
+  if (location.protocol === 'http:' || location.protocol === 'https:') cands.push(location.origin + '/api');
+  cands.push(PROXY_FALLBACK);
+  for (const a of PROXY_ALTERNATES) cands.push(a);
+  for (const c of cands) {
+    if (!c) continue;
+    if (await probeBase(c)) return c;
+  }
+  return null;
+}
+
 function proxyBase() {
   if (location.protocol !== 'http:' && location.protocol !== 'https:') {
     return 'http://localhost:8787/api';        // 直接双击 index.html 打开
@@ -2571,9 +2623,12 @@ async function maybeAutoEnableApi() {
   saveState();
   if (S.settings.src !== 'demo') return;
   try {
-    const r = await fetch(proxyBase() + '/health', { cache: 'no-store' });
+    const alive = await pickWorkingBase();
+    if (!alive) return;
+    const r = await fetch(alive + '/health', { cache: 'no-store' });
     const j = await r.json();
     if (j && j.ok && j.hasKey) {
+      S.settings.base = alive;
       S.settings.src = 'api';
       saveState(); syncSettingsUI(); syncModelUI();
       toast('已自动接入本站 API（服务器已配置 Key）', 5000);
