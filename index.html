@@ -749,7 +749,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
       <button class="set-row danger" id="btnClearAll">删除全部对话</button>
     </div>
 
-    <p class="set-hint" id="buildTag">版本 2026-12-03 15:24</p>
+    <p class="set-hint" id="buildTag">版本 2026-12-03 15:47</p>
     <div class="set-foot">
       本地练习版 · 界面模仿 DeepSeek，与官方无关<br>
       语音输入需要 Chrome / Edge 浏览器，且页面地址为 https 或 localhost
@@ -800,7 +800,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
 'use strict';
 
 /* ---------------- 基础工具 ---------------- */
-const BUILD_STAMP = '2026-12-03 15:24';   // 构建时被替换成本地时间
+const BUILD_STAMP = '2026-12-03 15:47';   // 构建时被替换成本地时间
 const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -2572,7 +2572,9 @@ const PROXY_FALLBACK = 'https://seasalt-sapphire.netlify.app/api';
 
 // 备用接口：主接口挂了（额度用尽/停机）就自动切到能用的那个。
 // 腾讯云部署好后，把它的地址填进这个数组，格式 "https://xxxx/api"。
-const PROXY_ALTERNATES = [];
+const PROXY_ALTERNATES = [
+  'https://1549395420-6e3htmxrhx.ap-guangzhou.tencentscf.com/api',   // 腾讯云函数（不流式，作备用）
+];
 
 // 探测某个接口是否活着（拿 /health 做体检，4 秒超时）
 async function probeBase(b) {
@@ -2972,6 +2974,18 @@ function init() {
   if ('speechSynthesis' in window) speechSynthesis.getVoices();
   setTimeout(maybeAutoEnableApi, 900);   // 稍等一下再探测，别和首屏抢资源
   setTimeout(checkUpdate, 4500);        // 顺便看看有没有新版本
+  // 启动时静默体检：当前接口挂了就自动换一个能用的（比如 Netlify 停机期间切腾讯云）
+  setTimeout(async () => {
+    if (S.settings.src !== 'api') return;
+    const cur = (S.settings.base || '').trim().replace(/\/+$/, '');
+    if (cur && await probeBase(cur)) return;
+    const alt = await pickWorkingBase();
+    if (alt && alt !== cur) {
+      S.settings.base = alt;
+      saveState(); syncSettingsUI();
+      toast('已自动切到可用接口：' + alt.replace(/^https?:\/\//, ''), 4000);
+    }
+  }, 2500);
   // Netlify 免费版会在页面底部注入一个角标，给底部输入区让点空间别被挡住
   setTimeout(() => {
     if (document.querySelector('script[data-netlify-site-id], iframe[src*="netlify"]')) {
