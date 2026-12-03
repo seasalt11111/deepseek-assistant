@@ -749,7 +749,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
       <button class="set-row danger" id="btnClearAll">删除全部对话</button>
     </div>
 
-    <p class="set-hint" id="buildTag">版本 2026-11-20 12:48</p>
+    <p class="set-hint" id="buildTag">版本 2026-12-03 15:22</p>
     <div class="set-foot">
       本地练习版 · 界面模仿 DeepSeek，与官方无关<br>
       语音输入需要 Chrome / Edge 浏览器，且页面地址为 https 或 localhost
@@ -800,7 +800,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
 'use strict';
 
 /* ---------------- 基础工具 ---------------- */
-const BUILD_STAMP = '2026-11-20 12:48';   // 构建时被替换成本地时间
+const BUILD_STAMP = '2026-12-03 15:22';   // 构建时被替换成本地时间
 const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -2017,6 +2017,16 @@ async function apiRun(chat, m, payload, { onThink, onText, onTool, signal, extra
     const ct = res.headers.get('content-type') || '';
     let detail = '';
     try { detail = (await res.text()).slice(0, 300); } catch {}
+
+    // 后端被停机（托管平台免费额度用尽）——给出能照做的提示
+    if (res.status === 503 || /usage_exceeded|Usage exceeded|suspended/i.test(detail)) {
+      throw new Error('后端服务暂时下线了（托管平台的免费额度用尽，预计 **12 月 14 日** 自动恢复）。\n\n'
+        + '这段时间可以这样用：\n'
+        + '· 手机连家里 WiFi，打开 `http://电脑的局域网IP:8787`（电脑上先双击「启动.bat」）\n'
+        + '· 或者电脑上直接用本机版\n\n'
+        + '恢复后这里会自动好用，不用改任何设置。');
+    }
+
     // 返回 HTML 说明这个地址根本不是 API（常见于把代理地址填成了公网网址）
     if (ct.indexOf('text/html') >= 0 || /^\s*</.test(detail)) {
       throw new Error('这个地址返回的是一个**网页**，不是 API —— 说明它背后没有代理。\n\n'
