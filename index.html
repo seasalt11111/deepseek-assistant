@@ -749,7 +749,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
       <button class="set-row danger" id="btnClearAll">删除全部对话</button>
     </div>
 
-    <p class="set-hint" id="buildTag">版本 2026-12-03 15:49</p>
+    <p class="set-hint" id="buildTag">版本 2026-12-03 15:51</p>
     <div class="set-foot">
       本地练习版 · 界面模仿 DeepSeek，与官方无关<br>
       语音输入需要 Chrome / Edge 浏览器，且页面地址为 https 或 localhost
@@ -800,7 +800,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
 'use strict';
 
 /* ---------------- 基础工具 ---------------- */
-const BUILD_STAMP = '2026-12-03 15:49';   // 构建时被替换成本地时间
+const BUILD_STAMP = '2026-12-03 15:51';   // 构建时被替换成本地时间
 const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -1551,7 +1551,9 @@ async function runAssistant(chat, payload, reuse) {
         const full = m.content;
         m.content = '';
         m.streaming = true;
-        const step = Math.max(3, Math.ceil(full.length / 45));
+        // 目标：不论长短，大约 1.5 秒「敲」完，看起来像在打字
+        const frames = Math.round(1500 / 18);
+        const step = Math.max(1, Math.ceil(full.length / frames));
         for (let i = 0; i < full.length; i += step) {
           if (signal.aborted) break;
           m.content = full.slice(0, Math.min(full.length, i + step));
