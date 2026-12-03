@@ -754,7 +754,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
       <button class="set-row danger" id="btnClearAll">删除全部对话</button>
     </div>
 
-    <p class="set-hint" id="buildTag">版本 2026-12-03 16:07</p>
+    <p class="set-hint" id="buildTag">版本 2026-12-03 16:22</p>
     <div class="set-foot">
       本地练习版 · 界面模仿 DeepSeek，与官方无关<br>
       语音输入需要 Chrome / Edge 浏览器，且页面地址为 https 或 localhost
@@ -805,7 +805,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
 'use strict';
 
 /* ---------------- 基础工具 ---------------- */
-const BUILD_STAMP = '2026-12-03 16:07';   // 构建时被替换成本地时间
+const BUILD_STAMP = '2026-12-03 16:22';   // 构建时被替换成本地时间
 const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -1200,7 +1200,9 @@ function msgHTML(m) {
 // 正文区域：还没出字时显示"正在思考…"，流式中显示纯文本 + 光标，结束后渲染 Markdown
 function bodyHTML(m) {
   if (m.streaming && !m.content) {
-    return '<div class="waiting"><span class="spinner"></span><span>' + (m.thinking ? '正在深度思考…' : '正在思考…') + '</span></div>';
+    const sec = m.ts ? Math.max(0, Math.round((Date.now() - new Date(m.ts).getTime()) / 1000)) : 0;
+    const txt = m.thinking ? '正在深度思考…' : '正在思考…';
+    return '<div class="waiting"><span class="spinner"></span><span>' + txt + (sec >= 3 ? ' ' + sec + 's' : '') + '</span></div>';
   }
   if (m.streaming) return esc(m.content).replace(/\n/g, '<br>') + '<span class="caret"></span>';
   return md(m.content);
@@ -1510,6 +1512,8 @@ async function runAssistant(chat, payload, reuse) {
 
   abortCtrl = new AbortController();
   const signal = abortCtrl.signal;
+  // 等待期间每秒刷新一次，让用户看到"正在思考… Ns"
+  const tick = setInterval(() => { if (m.streaming && !m.content) paint(); }, 1000);
   const node = () => document.querySelector(`#messages [data-id="${m.id}"]`);
 
   const paint = () => {
@@ -1579,7 +1583,9 @@ async function runAssistant(chat, payload, reuse) {
       //   - 已经有正文 → 从断点续写（最多 3 次）
       //   - 一个字都没有（卡在思考/排队阶段）→ 整条重试（最多 2 次）
       let rounds = 0;
-      while (!m.finishReason && S.settings.autoContinue !== false && rounds < 3 && !signal.aborted) {
+      const runStart = Date.now();
+      while (!m.finishReason && S.settings.autoContinue !== false && rounds < 3 && !signal.aborted
+             && (Date.now() - runStart) < 90000) {   // 已经等了 90 秒以上就别再重试了
         rounds++;
         if (m.content) {
           toast('连接被切断，正在自动续写（第 ' + rounds + ' 次）…', 3000);
@@ -1641,6 +1647,7 @@ async function runAssistant(chat, payload, reuse) {
       toast('请求失败，已显示原因');
     }
   } finally {
+    clearInterval(tick);
     m.streaming = false; m.thinking = false;
     if (m.role === 'assistant') syncAltFromMsg(m);   // 收尾：把结果写进当前版本槽
     if (m.finishReason === 'length') toast('这次回答碰到长度上限被截断了，可以点「重新生成」或让我分段写', 5000);
@@ -2106,8 +2113,13 @@ async function apiRun(chat, m, payload, { onThink, onText, onTool, signal, extra
   let finished = false;
   let textChunks = 0;                     // 正文分了几段
   let firstTextAt = 0, lastTextAt = 0;    // 首段/末段正文的时间，用来判断是否「整段一次性返回」
+  // 区分「首字节等待」和「中途卡住」：
+  //   流式接口 25 秒没数据就是卡死；但云函数是整段生成完才返回，
+  //   首字节可能要等几十秒，所以首次等待给 90 秒
+  let gotFirstByte = false;
   const watchdog = setInterval(() => {
-    if (Date.now() - lastAt > 25000) {
+    const limit = gotFirstByte ? 25000 : 90000;
+    if (Date.now() - lastAt > limit) {
       try { reader.cancel(); } catch (e) {}
     }
   }, 4000);
@@ -2117,6 +2129,7 @@ async function apiRun(chat, m, payload, { onThink, onText, onTool, signal, extra
     const { done, value } = await reader.read();
     if (done) break;
     lastAt = Date.now();
+    gotFirstByte = true;
     buf += dec.decode(value, { stream: true });
     let nl;
     while ((nl = buf.indexOf('\n')) >= 0) {
