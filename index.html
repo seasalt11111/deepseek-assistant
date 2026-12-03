@@ -749,7 +749,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
       <button class="set-row danger" id="btnClearAll">删除全部对话</button>
     </div>
 
-    <p class="set-hint" id="buildTag">版本 2026-12-03 15:54</p>
+    <p class="set-hint" id="buildTag">版本 2026-12-03 15:56</p>
     <div class="set-foot">
       本地练习版 · 界面模仿 DeepSeek，与官方无关<br>
       语音输入需要 Chrome / Edge 浏览器，且页面地址为 https 或 localhost
@@ -800,7 +800,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
 'use strict';
 
 /* ---------------- 基础工具 ---------------- */
-const BUILD_STAMP = '2026-12-03 15:54';   // 构建时被替换成本地时间
+const BUILD_STAMP = '2026-12-03 15:56';   // 构建时被替换成本地时间
 const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -3002,6 +3002,13 @@ function init() {
   setTimeout(async () => {
     if (S.settings.src !== 'api') return;
     const cur = (S.settings.base || '').trim().replace(/\/+$/, '');
+    // 如果当前用的是备用接口（腾讯云，不流式），而主接口（Netlify，有流式）已经恢复，就切回去
+    if (PROXY_ALTERNATES.includes(cur) && await probeBase(PROXY_FALLBACK)) {
+      S.settings.base = PROXY_FALLBACK;
+      saveState(); syncSettingsUI();
+      toast('主接口已恢复，已切回（支持流式输出）', 5000);
+      return;
+    }
     if (cur && await probeBase(cur)) return;
     const alt = await pickWorkingBase();
     if (alt && alt !== cur) {
