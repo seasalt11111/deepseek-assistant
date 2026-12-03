@@ -459,7 +459,10 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
 .alt-bar button:hover:not(:disabled){color:var(--text);background:var(--line)}
 .alt-bar button:disabled{opacity:.4}
 .alt-bar .alt-num{font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums}
-.alt-bar .alt-del{font-size:11.5px;padding:0 8px;color:var(--text-3)}</style>
+.alt-bar .alt-del{font-size:11.5px;padding:0 8px;color:var(--text-3)}
+/* 等待中的提示（还没吐出任何字） */
+.waiting{display:flex;align-items:center;gap:8px;color:var(--text-3);font-size:14px;padding:2px 0}
+.waiting .spinner{width:13px;height:13px;border:2px solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:spin .8s linear infinite}</style>
 </head>
 <body>
 
@@ -751,7 +754,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
       <button class="set-row danger" id="btnClearAll">删除全部对话</button>
     </div>
 
-    <p class="set-hint" id="buildTag">版本 2026-12-03 16:01</p>
+    <p class="set-hint" id="buildTag">版本 2026-12-03 16:07</p>
     <div class="set-foot">
       本地练习版 · 界面模仿 DeepSeek，与官方无关<br>
       语音输入需要 Chrome / Edge 浏览器，且页面地址为 https 或 localhost
@@ -802,7 +805,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
 'use strict';
 
 /* ---------------- 基础工具 ---------------- */
-const BUILD_STAMP = '2026-12-03 16:01';   // 构建时被替换成本地时间
+const BUILD_STAMP = '2026-12-03 16:07';   // 构建时被替换成本地时间
 const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -1178,7 +1181,7 @@ function msgHTML(m) {
     <div class="avatar">${SVG.avatar}</div>
     <div class="msg-body">
       ${thinkHTML(m)}${searchHTML(m)}
-      <div class="md">${md(m.content)}${m.streaming ? '<span class="caret"></span>' : ''}</div>
+      <div class="md">${bodyHTML(m)}</div>
       ${altBarHTML(m)}
       <div class="msg-actions">
         ${m.streaming ? '' : `
@@ -1194,6 +1197,14 @@ function msgHTML(m) {
   </div>`;
 }
 
+// 正文区域：还没出字时显示"正在思考…"，流式中显示纯文本 + 光标，结束后渲染 Markdown
+function bodyHTML(m) {
+  if (m.streaming && !m.content) {
+    return '<div class="waiting"><span class="spinner"></span><span>' + (m.thinking ? '正在深度思考…' : '正在思考…') + '</span></div>';
+  }
+  if (m.streaming) return esc(m.content).replace(/\n/g, '<br>') + '<span class="caret"></span>';
+  return md(m.content);
+}
 function altBarHTML(m) {
   if (m.streaming) return '';
   const n = (Array.isArray(m.alts) && m.alts.length) || 1;
@@ -1504,12 +1515,7 @@ async function runAssistant(chat, payload, reuse) {
   const paint = () => {
     const n = node(); if (!n) return;
     const mdEl = n.querySelector('.md');
-    if (mdEl) {
-      // 流式期间不要解析 Markdown：未闭合的表格/代码块会把汉字挪到格子里，看起来像"乱序"
-      mdEl.innerHTML = m.streaming
-        ? esc(m.content).replace(/\n/g, '<br>') + '<span class="caret"></span>'
-        : md(m.content);
-    }
+    if (mdEl) mdEl.innerHTML = bodyHTML(m);
     if (m.think || m.thinking) paintThink(n, m);
     scrollToBottom();
   };
@@ -1554,7 +1560,7 @@ async function runAssistant(chat, payload, reuse) {
         m.content = '';
         m.streaming = true;
         // 目标：不论长短，大约 1.5 秒「敲」完，看起来像在打字
-        const frames = Math.round(1500 / 18);
+        const frames = Math.round(900 / 18);
         const step = Math.max(1, Math.ceil(full.length / frames));
         for (let i = 0; i < full.length; i += step) {
           if (signal.aborted) break;
@@ -2966,6 +2972,10 @@ $('#btnTtsTest')?.addEventListener('click', e => {
 // 检查是否有新版本（手机缓存旧页面时，这里会弹提示，一键清缓存刷新）
 async function checkUpdate() {
   try {
+    // 冷却：点过一次刷新后 10 分钟内不再弹（避免 CDN 还没更新时死循环）
+    const last = Number(sessionStorage.getItem('dsc.updAt') || 0);
+    if (last && Date.now() - last < 10 * 60 * 1000) return;
+
     const r = await fetch('./version.json?t=' + Date.now(), { cache: 'no-store' });
     if (!r.ok) return;
     const j = await r.json();
@@ -2981,7 +2991,11 @@ async function checkUpdate() {
           const keys = await caches.keys();
           await Promise.all(keys.map(k => caches.delete(k)));
         } catch (e) {}
-        location.reload();
+        sessionStorage.setItem('dsc.updAt', String(Date.now()));
+        // 带参数刷新，绕开 GitHub Pages 的 CDN 缓存
+        const u = new URL(location.href);
+        u.searchParams.set('v', String(Date.now()));
+        location.replace(u.toString());
       }
     });
   } catch (e) { /* 离线或没有 version.json 就跳过 */ }
