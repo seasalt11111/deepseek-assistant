@@ -617,15 +617,12 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
     <div class="sheet-grip"></div>
     <div class="sheet-title">切换模型</div>
     <button class="model-opt" data-model="deepseek-v4-pro">
-      <div><b>DeepSeek V4 Pro</b><small>最强推理，贵一些；不支持看图</small></div><span class="tick">✓</span>
+      <div><b>DeepSeek-V4-Pro</b><small>最强推理，贵一些；只支持文字输入</small></div><span class="tick">✓</span>
     </button>
     <button class="model-opt" data-model="deepseek-flash">
-      <div><b>DeepSeek V4.1 Flash 1017</b><small>默认：便宜飞快、能看图、联网必须用它</small></div><span class="tick">✓</span>
+      <div><b>DeepSeek-V4.1-Flash</b><small>默认：便宜飞快、能看图、联网必须用它</small></div><span class="tick">✓</span>
     </button>
-    <button class="model-opt" data-model="deepseek-v4-flash">
-      <div><b>DeepSeek V4 Flash</b><small>旧名字，服务端实际等同上面那个 1017</small></div><span class="tick">✓</span>
-    </button>
-    <div class="sheet-note">两个模型都支持「深度思考」开关。只影响当前这个对话。</div>
+    <div class="sheet-note">两个模型都支持「深度思考」开关，上下文 1M、单次输出上限 384K。只影响当前这个对话。</div>
   </div>
 </div>
 
@@ -754,7 +751,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
       <button class="set-row danger" id="btnClearAll">删除全部对话</button>
     </div>
 
-    <p class="set-hint" id="buildTag">版本 2026-12-03 16:22</p>
+    <p class="set-hint" id="buildTag">版本 2026-12-19 23:25</p>
     <div class="set-foot">
       本地练习版 · 界面模仿 DeepSeek，与官方无关<br>
       语音输入需要 Chrome / Edge 浏览器，且页面地址为 https 或 localhost
@@ -805,7 +802,7 @@ body.nf-hud .composer-wrap{padding-bottom:calc(50px + var(--safe-b))}
 'use strict';
 
 /* ---------------- 基础工具 ---------------- */
-const BUILD_STAMP = '2026-12-03 16:22';   // 构建时被替换成本地时间
+const BUILD_STAMP = '2026-12-19 23:25';   // 构建时被替换成本地时间
 const $  = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -859,14 +856,13 @@ function saveState() {
 const getChat = id => S.chats.find(c => c.id === id) || null;
 const activeChat = () => getChat(S.activeId);
 // 官方接口的模型 ID（thinking 是独立开关，不是单独模型）
-// 注意：deepseek-v4-flash 是旧名，服务端会自动映射到 deepseek-flash
-const MODELS = ['deepseek-v4-pro', 'deepseek-flash', 'deepseek-v4-flash'];
+// 2026-12 实测 /models 只返回这两个；旧名 deepseek-v4-flash 已移除，init() 会自动迁移旧对话
+const MODELS = ['deepseek-v4-pro', 'deepseek-flash'];
 const MODEL_LABEL = {
   'deepseek-v4-pro': 'V4 Pro',
-  'deepseek-flash': 'V4.1 Flash',
-  'deepseek-v4-flash': 'V4 Flash'
+  'deepseek-flash': 'V4.1 Flash'
 };
-const isFlashFamily = m => m === 'deepseek-flash' || m === 'deepseek-v4-flash';
+const isFlashFamily = m => m === 'deepseek-flash';
 const chatModel = c => {
   const m = (c && c.model) || S.settings.model;
   return MODELS.includes(m) ? m : 'deepseek-flash';
@@ -2392,7 +2388,7 @@ $('#chipSearch').addEventListener('click', () => {
     if (!isRealApi()) {
       toast('演示模式：联网结果是模拟数据。设置里切到「接入真实 API」才是真的');
     } else if (ensureWebModel()) {
-      toast('已切到 DeepSeek-V4-Flash（联网搜索需要这个模型）');
+      toast('已切到 DeepSeek-V4.1-Flash（联网搜索需要这个模型）');
     } else {
       toast('联网搜索已开启：模型会自行判断是否需要搜索');
     }
@@ -3028,7 +3024,7 @@ function init() {
   if (!MODELS.includes(S.settings.model)) {
     S.settings.model = S.settings.think ? 'deepseek-v4-pro' : 'deepseek-flash';
   }
-  if (migrated) setTimeout(() => toast(`已把 ${migrated} 个旧对话迁移到新模型（R1/V3 已下线）`, 4000), 800);
+  if (migrated) setTimeout(() => toast(`已把 ${migrated} 个旧对话迁移到当前模型`, 4000), 800);
 
   // 老配置纠正：浏览器里存着 OpenRouter 地址（早先的默认值），但用的是本地代理方案 —— 自动切回来
   const key = (S.settings.key || '').trim();
